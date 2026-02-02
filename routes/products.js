@@ -1,7 +1,7 @@
 var express = require('express');
 var router = express.Router();
-let {ConvertTitleToSlug} = require('../utils/titleHandler')
-let {getMaxID} = require('../utils/IdHandler')
+let { ConvertTitleToSlug } = require('../utils/titleHandler');
+let { getMaxID } = require('../utils/IdHandler');
 let data = [
   {
     "id": 1,
@@ -1163,95 +1163,74 @@ let data = [
     "updatedAt": "2026-02-01T22:01:05.000Z"
   }
 ];
-//getall
+// GET: Lấy danh sách + Xử lý Query Params
 router.get('/', function (req, res, next) {
-  let queries = req.query;
-  let titleQ = queries.title ? queries.title : '';
-  let minPrice = queries.minPrice ? queries.minPrice : 0;
-  let maxPrice = queries.maxPrice ? queries.maxPrice : 1E6;
-  let page = queries.page ? queries.page : 1;
-  let limit = queries.limit ? queries.limit : 10;
-  console.log(queries);
-  let result = data.filter(
-    function (e) {
-      return (!e.isDeleted) && e.title.includes(titleQ) &&
-        e.price >= minPrice && e.price <= maxPrice
+    let { title, slug, minPrice, maxPrice, page, limit } = req.query;
+
+    // 1. Xử lý page và limit (phải là số nguyên dương)
+    page = parseInt(page);
+    limit = parseInt(limit);
+    if (isNaN(page) || page <= 0) page = 1;
+    if (isNaN(limit) || limit <= 0) limit = 10;
+
+    // 2. Xử lý price
+    let min = parseFloat(minPrice) || 0;
+    let max = parseFloat(maxPrice) || 1E9; // 1 tỷ
+
+    if (max < min) {
+        return res.status(400).send({ message: "maxPrice cannot be less than minPrice" });
     }
-  );
-  result = result.splice(limit * (page - 1), limit)
-  res.send(result);
-});
-//get by ID
-router.get('/:id', function (req, res, next) {
-  let result = data.find(
-    function (e) {
-      return e.id == req.params.id && (!e.isDeleted);
-    }
-  )
-  if (result) {
-    res.send(result);
-  } else {
-    res.status(404).send({
-      "message": "id not found"
+
+    // 3. Filter dữ liệu
+    let result = data.filter(function (e) {
+        let matchTitle = title ? e.title.toLowerCase().includes(title.toLowerCase()) : true;
+        let matchSlug = slug ? e.slug === slug : true; // Truy vấn theo slug (Equal)
+        let matchPrice = e.price >= min && e.price <= max;
+        
+        return (!e.isDeleted) && matchTitle && matchSlug && matchPrice;
     });
-  }
+
+    // 4. Phân trang
+    let start = limit * (page - 1);
+    let finalResult = result.slice(start, start + limit);
+
+    res.send(finalResult);
 });
 
-
+// POST: Thêm mới + Validate
 router.post('/', function (req, res, next) {
-  let newObj = {
-    id: (getMaxID(data) + 1) + '',
-    title: req.body.title,
-    slug: ConvertTitleToSlug(req.body.title),
-    price: req.body.price,
-    description: req.body.description,
-    category: req.body.category,
-    images: req.body.images,
-    creationAt: new Date(Date.now()),
-    updatedAt: new Date(Date.now())
-  }
-  data.push(newObj);
-  console.log(data);
-  res.send(newObj);
-  //console.log(g);
-})
-router.put('/:id', function (req, res, next) {
-  let id = req.params.id;
-  let result = data.find(
-    function (e) {
-      return e.id == id;
-    }
-  )
-  if (result) {
-    let keys = Object.keys(req.body)
-    for (const key of keys) {
-      if (result[key]) {
-        result[key] = req.body[key];
-      }
-    }
-    res.send(result);
-  } else {
-    res.status(404).send({
-      "message": "id not found"
-    });
-  }
-})
-router.delete('/:id', function (req, res, next) {
-  let id = req.params.id;
-  let result = data.find(
-    function (e) {
-      return e.id == id;
-    }
-  )
-  if (result) {
-    result.isDeleted = true;
-    res.send(result)
-  } else {
-    res.status(404).send({
-      "message": "id not found"
-    });
-  }
+    let { title, price, description } = req.body;
 
-})
+    // Validate: Không được để trống
+    if (!title || !price || !description) {
+        return res.status(400).send({ message: "Title, Price, and Description are required" });
+    }
+
+    // Validate: Price phải là số
+    if (isNaN(price) || parseFloat(price) < 0) {
+        return res.status(400).send({ message: "Price must be a valid positive number" });
+    }
+
+    let newObj = {
+        id: (getMaxID(data) + 1).toString(),
+        title: title,
+        slug: ConvertTitleToSlug(title), // Tự động tạo slug sạch
+        price: parseFloat(price),
+        description: description,
+        category: req.body.category || {},
+        images: req.body.images || [],
+        creationAt: new Date(),
+        updatedAt: new Date()
+    };
+
+    data.push(newObj);
+    res.status(201).send(newObj);
+});
+
+// GET by ID giữ nguyên hoặc nâng cấp tùy bạn...
+router.get('/:id', function (req, res, next) {
+    let result = data.find(e => e.id == req.params.id && !e.isDeleted);
+    result ? res.send(result) : res.status(404).send({ message: "id not found" });
+});
 
 module.exports = router;
